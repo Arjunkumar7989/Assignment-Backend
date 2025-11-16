@@ -1,0 +1,46 @@
+openapi: 3.0.0
+info:
+  title: Analytics Engine API
+  version: 1.0.0
+paths:
+  /:
+    get:
+      summary: Health
+      responses:
+        '200':
+          description: OK
+  /api/auth/register:
+    post:
+      summary: Register a new app and generate API key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                owner_email: { type: string }
+      responses:
+        '200':
+          description: OK
+  /api/analytics/collect:
+    post:
+      summary: Collect analytics event
+      parameters:
+        - name: x-api-key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event: { type: string }
+                timestamp: { type: string, format: date-time }
+      responses:
+        '200': { description: OK }
