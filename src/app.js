@@ -12,8 +12,8 @@ app.use(express.json());
 // ---------------------------
 mongoose
   .connect("mongodb://127.0.0.1:27017/analyticsDB")
-  .then(() => console.log("✅ MongoDB connected"))
-  .catch((err) => console.error("❌ MongoDB connection error:", err));
+  .then(() => console.log("MongoDB connected"))
+  .catch((err) => console.error("MongoDB connection error:", err));
 
 // ---------------------------
 // Mongoose Schemas
@@ -44,7 +44,7 @@ const Event = mongoose.model("Event", eventSchema);
 // ---------------------------
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 200,
+  max: 100,
   message: "Too many requests from this IP, please try again later",
 });
 app.use(limiter);
@@ -53,49 +53,47 @@ app.use(limiter);
 // API KEY MANAGEMENT
 // ---------------------------
 
-// Register new App (Generate API Key)
+// Register a new app → Generates API key automatically
 app.post("/api/auth/register", async (req, res) => {
   const { appName } = req.body;
-
   if (!appName) return res.status(400).json({ error: "appName is required" });
 
+  const newKey = crypto.randomBytes(16).toString("hex");
   const appId = crypto.randomBytes(8).toString("hex");
-  const apiKey = crypto.randomBytes(16).toString("hex");
 
-  const apiKeyDoc = new ApiKey({ appId, appName, apiKey });
+  const apiKeyDoc = new ApiKey({ appId, appName, apiKey: newKey });
   await apiKeyDoc.save();
 
-  res.json({ appId, apiKey });
+  res.json({ appId, apiKey: newKey });
 });
 
-// Get API Key using appId
+// Get existing API key
 app.get("/api/auth/api-key", async (req, res) => {
   const { appId } = req.query;
-
   if (!appId) return res.status(400).json({ error: "appId is required" });
 
   const appData = await ApiKey.findOne({ appId, active: true });
-
   if (!appData)
     return res.status(404).json({ error: "API key not found or inactive" });
 
   res.json({ appId: appData.appId, apiKey: appData.apiKey });
 });
 
-// Revoke API Key
+// Revoke an API key
 app.post("/api/auth/revoke", async (req, res) => {
   const { apiKey } = req.body;
-
   if (!apiKey) return res.status(400).json({ error: "apiKey is required" });
 
   const appData = await ApiKey.findOne({ apiKey });
-
   if (!appData) return res.status(404).json({ error: "API key not found" });
 
   appData.active = false;
   await appData.save();
 
-  res.json({ message: "API key revoked", apiKey });
+  res.json({
+    message: "API key revoked successfully",
+    apiKey: appData.apiKey,
+  });
 });
 
 // ---------------------------
@@ -105,25 +103,26 @@ app.post("/api/analytics/collect", async (req, res) => {
   try {
     const apiKey = req.headers["x-api-key"];
 
+    // Validate API key
     const appData = await ApiKey.findOne({ apiKey, active: true });
-
     if (!appData) return res.status(401).json({ error: "Unauthorized" });
 
-    if (!req.body?.event)
-      return res.status(400).json({ error: "Event name missing" });
+    const event = req.body;
+    if (!event || !event.event)
+      return res.status(400).json({ error: "Event data missing" });
 
+    // Save event
     const eventDoc = new Event({
-      ...req.body,
+      ...event,
       appId: appData.appId,
       ipAddress: req.ip,
     });
-
     await eventDoc.save();
 
     res.json({
       status: "success",
-      message: "Analytics collected",
-      body: req.body,
+      message: "Analytics collected successfully",
+      body: event,
     });
   } catch (err) {
     console.error(err);
@@ -162,13 +161,12 @@ app.get("/api/analytics/event-summary", async (req, res) => {
 // User Stats
 app.get("/api/analytics/user-stats", async (req, res) => {
   const { userId } = req.query;
-
-  if (!userId) return res.status(400).json({ error: "userId is required" });
+  if (!userId)
+    return res.status(400).json({ error: "userId is required" });
 
   const userEvents = await Event.find({ userId });
-
   if (!userEvents.length)
-    return res.status(404).json({ error: "No events found" });
+    return res.status(404).json({ error: "No events found for this user" });
 
   const lastEvent = userEvents[userEvents.length - 1];
 
@@ -181,7 +179,7 @@ app.get("/api/analytics/user-stats", async (req, res) => {
 });
 
 // ---------------------------
-// Health Check
+// Basic Test Route
 // ---------------------------
 app.get("/", (req, res) => {
   res.json({ status: "ok" });
